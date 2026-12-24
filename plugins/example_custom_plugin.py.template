@@ -1,0 +1,76 @@
+"""Template for a hot-pluggable Video Player v2 detector plugin.
+
+Rename to `<your_name>.py` inside `plugins/` and press Ctrl+R in video-player to hot-load.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from time import perf_counter
+
+import numpy as np
+
+from video_player.domain.models import Detection, FramePrediction
+from video_player.domain.plugin_api import (
+    ModelProbe,
+    PluginManifest,
+    PluginRuntimeOptions,
+)
+
+
+class ExampleSession:
+    def __init__(self, model_path: Path):
+        self._path = model_path
+
+    @property
+    def backend_name(self) -> str:
+        return "Custom Example"
+
+    @property
+    def class_names(self) -> tuple[str, ...]:
+        return ("Target",)
+
+    @property
+    def color_names(self) -> tuple[str, ...]:
+        return ("Blue", "Red")
+
+    def predict(
+        self,
+        frame_bgr: np.ndarray,
+        *,
+        conf_thres: float,
+        iou_thres: float,
+    ) -> FramePrediction:
+        del frame_bgr, conf_thres, iou_thres
+        t0 = perf_counter()
+        detections: tuple[Detection, ...] = ()
+        return FramePrediction(
+            detections=detections,
+            infer_ms=(perf_counter() - t0) * 1000.0,
+        )
+
+    def close(self) -> None:
+        pass
+
+
+class ExamplePlugin:
+    manifest = PluginManifest(
+        plugin_id="example_custom",
+        display_name="Example Custom Plugin",
+        version="0.1.0",
+        supported_extensions=(".onnx",),
+        priority=900,
+        description="Template plugin demonstrating the hot-plug contract.",
+    )
+
+    def can_handle(self, model_path: Path, probe: ModelProbe | None = None) -> bool:
+        del probe
+        return model_path.stem.startswith("example_")
+
+    def load(self, model_path: Path, options: PluginRuntimeOptions) -> ExampleSession:
+        del options
+        return ExampleSession(model_path)
+
+
+def create_plugin() -> ExamplePlugin:
+    return ExamplePlugin()

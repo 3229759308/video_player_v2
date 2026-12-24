@@ -1,0 +1,3 @@
+# Default CPU + OpenVINO 2025.2 inference runtime
+openvino==2025.2.0
+onnxruntime==1.21.1

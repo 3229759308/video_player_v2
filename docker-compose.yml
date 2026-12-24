@@ -1,0 +1,45 @@
+services:
+  video-player:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      network: host
+      args:
+        USER_UID: ${USER_UID:-1000}
+        USER_GID: ${USER_GID:-1000}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,pypi.tuna.tsinghua.edu.cn}
+    image: video-player-v2:latest
+    container_name: video-player-v2
+    init: true
+    stdin_open: true
+    tty: true
+    network_mode: host
+    environment:
+      DISPLAY: ${DISPLAY:-}
+      QT_QPA_PLATFORM: ${QT_QPA_PLATFORM:-}
+      VIDEO_PLAYER_PLUGIN_DIRS: /workspace/plugins
+      VIDEO_PLAYER_DATA_DIR: /data
+      VIDEO_PLAYER_VIDEOS_DIR: /data/raw_videos
+      VIDEO_PLAYER_MODEL_DIRS: /data/models/releases:/data/models/baselines:/data/models/teachers
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1}
+      http_proxy: ${http_proxy:-}
+      https_proxy: ${https_proxy:-}
+      no_proxy: ${no_proxy:-localhost,127.0.0.1}
+      NODE_USE_ENV_PROXY: "1"
+    volumes:
+      - type: bind
+        source: .
+        target: /workspace
+      - type: bind
+        source: /tmp/.X11-unix
+        target: /tmp/.X11-unix
+        read_only: true
+      - type: bind
+        source: ${ARMOR_DATA_DIR:-../data}
+        target: /data
+        read_only: false
