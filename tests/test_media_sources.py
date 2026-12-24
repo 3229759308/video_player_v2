@@ -6,8 +6,8 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from tests.conftest import create_raw_recording, create_standard_video
 
+from tests.conftest import create_raw_recording, create_standard_video
 from video_player.application.library_service import discover_clips, group_clips_by_folder
 from video_player.domain.models import MediaKind
 from video_player.infrastructure.media.factory import open_video_source

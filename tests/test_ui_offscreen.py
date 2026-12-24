@@ -6,8 +6,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from tests.conftest import create_raw_recording, create_standard_video
 
+from tests.conftest import create_raw_recording, create_standard_video
 from video_player.application.plugin_manager import PluginManager
 from video_player.application.settings_service import SettingsService
 from video_player.ui.dialogs.batch_extract_dialog import BatchExtractDialog

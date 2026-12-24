@@ -7,7 +7,6 @@ from contextlib import closing
 from pathlib import Path
 
 from tests.conftest import create_raw_recording
-
 from video_player.application.inference_service import ClipInferenceService
 from video_player.application.plugin_manager import PluginManager
 from video_player.infrastructure.media.factory import open_video_source

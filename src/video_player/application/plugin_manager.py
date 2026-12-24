@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.machinery
 import importlib.metadata
 import importlib.util
 import logging
@@ -26,6 +27,15 @@ from ..plugins.builtin import builtin_plugins
 logger = logging.getLogger(__name__)
 
 ENTRY_POINT_GROUP = "video_player.plugins"
+
+
+class _NoCacheSourceFileLoader(importlib.machinery.SourceFileLoader):
+    """SourceFileLoader that compiles fresh source on every hot-reload without .pyc caching."""
+
+    def get_code(self, fullname: str) -> Any:
+        source_path = self.get_filename(fullname)
+        source_bytes = self.get_data(source_path)
+        return self.source_to_code(source_bytes, source_path)
 
 
 def _validate_plugin(obj: Any) -> DetectorPlugin:
@@ -197,7 +207,12 @@ class PluginManager:
             source = f"directory:{file_path}"
             module_name = f"video_player_ext_plugin_{self._reload_epoch}_{idx}_{file_path.stem}"
             try:
-                spec = importlib.util.spec_from_file_location(module_name, file_path)
+                loader = _NoCacheSourceFileLoader(module_name, str(file_path))
+                spec = importlib.util.spec_from_file_location(
+                    module_name,
+                    file_path,
+                    loader=loader,
+                )
                 if spec is None or spec.loader is None:
                     raise ImportError(f"无法为插件文件创建模块规范：{file_path}")
                 module = importlib.util.module_from_spec(spec)
