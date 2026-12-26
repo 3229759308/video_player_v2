@@ -38,7 +38,10 @@ def open_runtime_session(
 
     if ext == ".xml":
         if pref == "onnxruntime":
-            raise ValueError("OpenVINO IR (.xml) 模型仅支持 OpenVINO 后端，无法使用 ONNX Runtime")
+            raise ValueError(
+                "OpenVINO IR (.xml) 仅支持 OpenVINO CPU；"
+                "如需使用 NVIDIA CUDA GPU 加速，请选择同名 .onnx 模型"
+            )
         return OpenVINORuntimeSession(resolved, cpu_threads=options.cpu_threads)
 
     if ext == ".onnx":

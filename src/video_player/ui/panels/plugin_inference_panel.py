@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...domain.models import ModelCatalogEntry
 from ...domain.plugin_api import DetectorPlugin
 from ..theme.theme_manager import ThemeManager
 from ..widgets.md3_widgets import Md3Badge, Md3Button, Md3Card, Md3Switch
@@ -24,6 +25,7 @@ class PluginInferencePanel(Md3Card):
     """Hot-pluggable detector selection, reload, thresholds, A/B switch, and clip inference card."""
 
     model_changed = Signal(object)  # Path | None
+    refresh_models_clicked = Signal()
     browse_model_clicked = Signal()
     prev_model_clicked = Signal()
     next_model_clicked = Signal()
@@ -64,6 +66,14 @@ class PluginInferencePanel(Md3Card):
         self.next_model_btn.clicked.connect(self.next_model_clicked.emit)
         model_row.addWidget(self.next_model_btn)
 
+        self.refresh_models_btn = Md3Button(
+            "↻", theme, variant="outlined", compact=True, parent=self
+        )
+        self.refresh_models_btn.setFixedWidth(30)
+        self.refresh_models_btn.setToolTip("重新扫描模型目录（放入或替换 Release 模型后点击刷新）")
+        self.refresh_models_btn.clicked.connect(self.refresh_models_clicked.emit)
+        model_row.addWidget(self.refresh_models_btn)
+
         self.browse_model_btn = Md3Button("浏览", theme, variant="tonal", compact=True, parent=self)
         self.browse_model_btn.clicked.connect(self.browse_model_clicked.emit)
         model_row.addWidget(self.browse_model_btn)
@@ -96,8 +106,8 @@ class PluginInferencePanel(Md3Card):
         backend_row.addWidget(QLabel("推理后端", self))
         self.backend_combo = QComboBox(self)
         self.backend_combo.addItem("自动后端 (auto)", "auto")
-        self.backend_combo.addItem("OpenVINO CPU", "openvino")
-        self.backend_combo.addItem("ONNX Runtime", "onnxruntime")
+        self.backend_combo.addItem("OpenVINO CPU (.xml/.onnx)", "openvino")
+        self.backend_combo.addItem("ONNX Runtime (CPU / GPU)", "onnxruntime")
         self.backend_combo.currentIndexChanged.connect(self._on_backend_idx_changed)
         backend_row.addWidget(self.backend_combo, 1)
         self.body_layout.addLayout(backend_row)
@@ -156,28 +166,48 @@ class PluginInferencePanel(Md3Card):
         self.progress_bar.setVisible(False)
         self.body_layout.addWidget(self.progress_bar)
 
-    def set_models(self, models: Sequence[Path], current: Path | None = None) -> None:
+    def set_models(
+        self,
+        models: Sequence[ModelCatalogEntry | Path],
+        current: Path | None = None,
+    ) -> None:
         self._suppress = True
         try:
-            self._models = list(models)
+            entries = [
+                item
+                if isinstance(item, ModelCatalogEntry)
+                else ModelCatalogEntry(path=item, display_name=item.name, tooltip=str(item))
+                for item in models
+            ]
+            self._models = [entry.path for entry in entries]
             self.model_combo.clear()
-            if not self._models:
+            if not entries:
                 self.model_combo.addItem("（拖入或点击浏览选择模型）", None)
+                self.model_combo.setToolTip("")
             else:
-                for path in self._models:
-                    self.model_combo.addItem(path.name, path)
+                for entry in entries:
+                    self.model_combo.addItem(entry.display_name, entry.path)
                     self.model_combo.setItemData(
                         self.model_combo.count() - 1,
-                        str(path),
-                        3,  # ToolTipRole
+                        entry.tooltip or str(entry.path),
+                        Qt.ItemDataRole.ToolTipRole,
                     )
                 if current is not None:
-                    for i, path in enumerate(self._models):
-                        if path == current:
+                    for i, entry in enumerate(entries):
+                        if entry.path == current:
                             self.model_combo.setCurrentIndex(i)
                             break
+                self._sync_model_tooltip()
         finally:
             self._suppress = False
+
+    def _sync_model_tooltip(self) -> None:
+        idx = self.model_combo.currentIndex()
+        tip = self.model_combo.itemData(idx, Qt.ItemDataRole.ToolTipRole) if idx >= 0 else ""
+        self.model_combo.setToolTip(str(tip) if tip else "")
+
+    def current_model_label(self) -> str:
+        return self.model_combo.currentText()
 
     def current_model(self) -> Path | None:
         data = self.model_combo.currentData()
@@ -223,6 +253,24 @@ class PluginInferencePanel(Md3Card):
     def current_backend_preference(self) -> str:
         data = self.backend_combo.currentData()
         return str(data) if data else "auto"
+
+    def set_cuda_available(self, available: bool) -> None:
+        self._suppress = True
+        try:
+            for i in range(self.backend_combo.count()):
+                val = self.backend_combo.itemData(i)
+                if val == "auto":
+                    self.backend_combo.setItemText(
+                        i,
+                        "自动后端 (CUDA GPU 优先)" if available else "自动后端 (auto)",
+                    )
+                elif val == "onnxruntime":
+                    self.backend_combo.setItemText(
+                        i,
+                        "ONNX Runtime (CUDA GPU)" if available else "ONNX Runtime (CPU / GPU)",
+                    )
+        finally:
+            self._suppress = False
 
     def set_backend_preference(self, pref: str) -> None:
         self._suppress = True
@@ -277,6 +325,7 @@ class PluginInferencePanel(Md3Card):
             self.progress_bar.setFormat(f"{completed} / {total}")
 
     def _on_model_idx_changed(self) -> None:
+        self._sync_model_tooltip()
         if not self._suppress:
             self.model_changed.emit(self.current_model())
 

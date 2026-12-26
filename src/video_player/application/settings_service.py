@@ -77,15 +77,18 @@ class SettingsService:
             elif isinstance(default_val, str) and isinstance(val, str):
                 setattr(settings, key, val)
 
-        # Ensure env/repo default plugin & model dirs remain present
+        # Ensure env/repo default plugin & model dirs remain present (preserving default priority)
         for env_dir in default_plugin_dirs():
             text = str(env_dir)
             if text not in settings.plugin_dirs:
                 settings.plugin_dirs.append(text)
-        for env_dir in default_model_dirs():
-            text = str(env_dir)
-            if text not in settings.model_dirs:
-                settings.model_dirs.append(text)
+        missing_model_dirs = [
+            str(env_dir)
+            for env_dir in default_model_dirs()
+            if str(env_dir) not in settings.model_dirs
+        ]
+        if missing_model_dirs:
+            settings.model_dirs = [*missing_model_dirs, *settings.model_dirs]
         return settings
 
     def save(self, settings: AppSettings) -> None:

@@ -12,7 +12,12 @@ from .extraction_service import (
 )
 from .inference_service import ClipInferenceService, InferenceStats
 from .label_bridge_service import export_frame_with_label_v2
-from .library_service import discover_clips, discover_models, group_clips_by_folder
+from .library_service import (
+    discover_clips,
+    discover_model_catalog,
+    discover_models,
+    group_clips_by_folder,
+)
 from .plugin_manager import PluginManager
 from .settings_service import AppSettings, SettingsService
 
@@ -27,6 +32,7 @@ __all__ = [
     "batch_extract_videos",
     "clip_frame_output_path",
     "discover_clips",
+    "discover_model_catalog",
     "discover_models",
     "export_frame_with_label_v2",
     "extract_clip_interval",

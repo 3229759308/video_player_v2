@@ -58,6 +58,20 @@ class MediaClipInfo:
 
 
 @dataclass(frozen=True, slots=True)
+class ModelCatalogEntry:
+    """Discovered model weight with optional release manifest metadata for UI display & sorting."""
+
+    path: Path
+    display_name: str
+    group: str = ""
+    is_release: bool = False
+    recommended: bool = False
+    tier: str = ""
+    release_id: str = ""
+    tooltip: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Detection:
     """Single predicted target in original image pixel coordinates."""
 

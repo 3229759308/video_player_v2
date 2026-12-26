@@ -173,3 +173,66 @@ def test_main_window_end_to_end_offscreen(qapp, tmp_path: Path) -> None:
 
     win.close()
     qapp.processEvents()
+
+
+def test_main_window_release_catalog_and_refresh(qapp, tmp_path: Path, monkeypatch) -> None:
+    import json
+
+    releases_dir = tmp_path / "releases"
+    releases_dir.mkdir()
+    monkeypatch.setenv("VIDEO_PLAYER_MODEL_DIRS", str(releases_dir))
+    (releases_dir / "rel_b0.xml").write_bytes(b"xml0")
+    (releases_dir / "rel_b1.xml").write_bytes(b"xml1")
+    (releases_dir / "release_manifest.json").write_text(
+        json.dumps(
+            {
+                "release_id": "v2.0-test",
+                "models": [
+                    {
+                        "release_name": "rel_b1",
+                        "tier": "primary_accuracy",
+                        "recommended_default": True,
+                        "files": {"xml": {"filename": "rel_b1.xml"}},
+                    },
+                    {
+                        "release_name": "rel_b0",
+                        "tier": "high_speed",
+                        "recommended_default": False,
+                        "files": {"xml": {"filename": "rel_b0.xml"}},
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings_svc = SettingsService(tmp_path / "settings.json")
+    cfg = settings_svc.load()
+    cfg.model_dirs = [str(releases_dir)]
+    cfg.last_model_path = ""
+    settings_svc.save(cfg)
+
+    pm = PluginManager(plugin_dirs=[], include_builtins=True, include_entry_points=False)
+    win = MainWindow(settings_service=settings_svc, plugin_manager=pm)
+    qapp.processEvents()
+
+    assert win._active_model_path == (releases_dir / "rel_b1.xml").resolve()
+    assert "★ [Release·主力精度]" in win.plugin_panel.current_model_label()
+    assert "v2.0-test" in win.plugin_panel.model_combo.toolTip()
+
+    # Drop a brand-new release file and refresh without restarting the app
+    (releases_dir / "rel_b2_new.xml").write_bytes(b"xml2")
+    win.refresh_models()
+    assert win.plugin_panel.model_combo.count() == 3
+
+    win.switch_model(1)
+    assert win._active_model_path == (releases_dir / "rel_b0.xml").resolve()
+
+    # Switching to onnxruntime backend while on .xml auto-switches to sibling .onnx if present
+    (releases_dir / "rel_b0.onnx").write_bytes(b"onnx0")
+    win.refresh_models()
+    win._on_backend_selected("onnxruntime")
+    assert win._active_model_path == (releases_dir / "rel_b0.onnx").resolve()
+
+    win.close()
+    qapp.processEvents()

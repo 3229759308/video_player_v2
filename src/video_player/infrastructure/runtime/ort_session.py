@@ -3,14 +3,31 @@
 from __future__ import annotations
 
 import contextlib
+import logging
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 
+logger = logging.getLogger(__name__)
+
 _CUDA = "CUDAExecutionProvider"
 _DML = "DmlExecutionProvider"
 _CPU = "CPUExecutionProvider"
+
+
+def is_cuda_available() -> bool:
+    """Return True when ONNX Runtime CUDA provider and an NVIDIA GPU device are available."""
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        return False
+    if _CUDA not in ort.get_available_providers():
+        return False
+    if sys.platform.startswith("linux"):
+        return Path("/dev/nvidiactl").exists() or Path("/dev/nvidia0").exists()
+    return True
 
 
 class OnnxRuntimeSession:
@@ -76,6 +93,13 @@ class OnnxRuntimeSession:
             np.dtype(np.float16) if inp.type == "tensor(float16)" else np.dtype(np.float32)
         )
         active = self._session.get_providers()[0]
+        if _CUDA in requested and active != _CUDA and not fallback_note:
+            logger.warning(
+                "ONNX Runtime 已请求 %s 但实际回退至 %s（请检查 CUDA/cuDNN 驱动与容器 GPU 挂载）",
+                _CUDA,
+                active,
+            )
+            fallback_note = " (CUDA回退)"
         label_map = {_CUDA: "CUDA", _DML: "DirectML", _CPU: "CPU"}
         self.backend_name = f"ORT {label_map.get(active, active)}{fallback_note}"
         self.metadata = dict(self._session.get_modelmeta().custom_metadata_map or {})

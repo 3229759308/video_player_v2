@@ -143,7 +143,14 @@ class ArmorV2ElevenColPlugin:
     def can_handle(self, model_path: Path, probe: ModelProbe | None = None) -> bool:
         if model_path.suffix.lower() not in self.manifest.supported_extensions:
             return False
-        if probe is None or not probe.output_shapes:
+        if probe is None:
+            return False
+        fields = probe.metadata.get("output_fields", "")
+        if fields:
+            parsed = tuple(part.strip() for part in fields.split(",") if part.strip())
+            if parsed == POSE_COLOR_FIELDS:
+                return True
+        if not probe.output_shapes:
             return False
         out_shape = probe.output_shapes[0]
         return (len(out_shape) == 3 and out_shape[2] == len(POSE_COLOR_FIELDS)) or (

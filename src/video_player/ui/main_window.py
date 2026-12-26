@@ -31,7 +31,7 @@ from ..application.inference_service import (
     InferenceCacheKey,
 )
 from ..application.label_bridge_service import export_frame_with_label_v2
-from ..application.library_service import discover_clips, discover_models
+from ..application.library_service import discover_clips, discover_model_catalog
 from ..application.plugin_manager import PluginManager
 from ..application.settings_service import AppSettings, SettingsService
 from ..domain.models import ExtractionPolicy, FramePrediction, MediaClipInfo
@@ -44,6 +44,7 @@ from ..infrastructure.platform.paths import (
     default_output_dirs,
     default_videos_dir,
 )
+from ..infrastructure.runtime.ort_session import is_cuda_available
 from .canvas.video_canvas import VideoCanvas
 from .dialogs.batch_extract_dialog import BatchExtractDialog
 from .dialogs.help_dialog import HelpDialog
@@ -104,6 +105,7 @@ class MainWindow(QMainWindow):
         # Active model & metadata state
         self._extra_models: list[Path] = []
         self._active_model_path: Path | None = None
+        self._cuda_available: bool = is_cuda_available()
         self._active_plugin_id: str = initial_plugin or self.settings.active_plugin_id or "auto"
         self._backend_pref: str = self.settings.backend_preference or "auto"
         self._active_cache_key: InferenceCacheKey | None = None
@@ -152,6 +154,7 @@ class MainWindow(QMainWindow):
         self.extraction_panel.set_interval(self.settings.extract_interval)
         self.extraction_panel.set_single_dir(self._single_output_dir)
         self.extraction_panel.set_batch_dir(self._batch_output_dir)
+        self.plugin_panel.set_cuda_available(self._cuda_available)
         self.plugin_panel.set_backend_preference(self._backend_pref)
         self.plugin_panel.set_thresholds(self.settings.conf_thres, self.settings.iou_thres)
         self.plugin_panel.overlay_switch.setChecked(self.settings.show_overlay)
@@ -300,6 +303,7 @@ class MainWindow(QMainWindow):
 
         self.plugin_panel = PluginInferencePanel(self.theme, parent=right_container)
         self.plugin_panel.model_changed.connect(self._on_model_selected)
+        self.plugin_panel.refresh_models_clicked.connect(self.refresh_models)
         self.plugin_panel.browse_model_clicked.connect(self._browse_model_dialog)
         self.plugin_panel.prev_model_clicked.connect(lambda: self.switch_model(-1))
         self.plugin_panel.next_model_clicked.connect(lambda: self.switch_model(1))
@@ -740,18 +744,45 @@ class MainWindow(QMainWindow):
         )
         self.canvas.set_supported_model_extensions(self.plugin_manager.supported_extensions())
 
-    def _refresh_model_list(self, *, select_path: Path | None = None) -> None:
+    def _refresh_model_list(self, *, select_path: Path | None = None) -> list[Path]:
         model_dirs = [Path(d) for d in self.settings.model_dirs if d.strip()]
-        models = discover_models(
+        catalog = discover_model_catalog(
             model_dirs,
             extra_models=self._extra_models,
             supported_extensions=self.plugin_manager.supported_extensions(),
+            prefer_cuda=self._cuda_available,
         )
+        models = [entry.path for entry in catalog]
         chosen = select_path if select_path in models else (models[0] if models else None)
         self._active_model_path = chosen
-        self.plugin_panel.set_models(models, current=chosen)
+        self.plugin_panel.set_models(catalog, current=chosen)
         self._sync_active_cache_key()
         self._refresh_current_overlay()
+        return models
+
+    def refresh_models(self) -> None:
+        """Re-scan configured model directories (including releases/) and report discovered counts."""
+        model_dirs = [Path(d) for d in self.settings.model_dirs if d.strip()]
+        catalog = discover_model_catalog(
+            model_dirs,
+            extra_models=self._extra_models,
+            supported_extensions=self.plugin_manager.supported_extensions(),
+            prefer_cuda=self._cuda_available,
+        )
+        models = [entry.path for entry in catalog]
+        chosen = (
+            self._active_model_path
+            if self._active_model_path in models
+            else (models[0] if models else None)
+        )
+        self._active_model_path = chosen
+        self.plugin_panel.set_models(catalog, current=chosen)
+        self._sync_active_cache_key()
+        self._refresh_current_overlay()
+        release_count = sum(1 for entry in catalog if entry.is_release)
+        self.statusBar().showMessage(
+            f"已刷新模型目录：共 {len(catalog)} 个模型（含 {release_count} 个 Release）"
+        )
 
     def reload_plugins(self) -> None:
         if self._inference_worker is not None and self._inference_worker.isRunning():
@@ -798,14 +829,19 @@ class MainWindow(QMainWindow):
     def _browse_model_dialog(self) -> None:
         exts = " ".join(f"*{ext}" for ext in sorted(self.plugin_manager.supported_extensions()))
         data_dir = default_data_dir()
+        shared_releases = (data_dir / "models" / "releases") if data_dir is not None else None
         shared_models = (data_dir / "models") if data_dir is not None else None
         default_dir = (
             self._active_model_path.parent
             if self._active_model_path is not None
             else (
-                shared_models
-                if shared_models is not None and shared_models.is_dir()
-                else Path.cwd()
+                shared_releases
+                if shared_releases is not None and shared_releases.is_dir()
+                else (
+                    shared_models
+                    if shared_models is not None and shared_models.is_dir()
+                    else Path.cwd()
+                )
             )
         )
         chosen, _ = QFileDialog.getOpenFileName(
@@ -840,7 +876,8 @@ class MainWindow(QMainWindow):
         self._active_model_path = model_path if isinstance(model_path, Path) else None
         if self._active_model_path is not None:
             self.settings.last_model_path = str(self._active_model_path)
-            self.statusBar().showMessage(f"当前模型：{self._active_model_path.name}")
+            label = self.plugin_panel.current_model_label() or self._active_model_path.name
+            self.statusBar().showMessage(f"当前模型：{label}")
         self._sync_active_cache_key()
         self._refresh_current_overlay()
 
@@ -853,6 +890,17 @@ class MainWindow(QMainWindow):
     def _on_backend_selected(self, pref: str) -> None:
         self._backend_pref = pref or "auto"
         self.settings.backend_preference = self._backend_pref
+        if (
+            self._backend_pref == "onnxruntime"
+            and self._active_model_path is not None
+            and self._active_model_path.suffix.lower() == ".xml"
+        ):
+            sibling_onnx = self._active_model_path.with_suffix(".onnx")
+            if sibling_onnx.is_file():
+                self.load_model_file(sibling_onnx)
+                self.statusBar().showMessage(
+                    f"已自动切换到同名 ONNX 模型以启用 ONNX Runtime / CUDA：{sibling_onnx.name}"
+                )
 
     def _on_thresholds_changed(self, conf: float, iou: float) -> None:
         self.settings.conf_thres = conf

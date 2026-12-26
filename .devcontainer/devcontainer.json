@@ -1,6 +1,6 @@
 {
   "name": "Video Player v2 (Creeper-Qt MD3 Hot-Plug Studio)",
-  "dockerComposeFile": "../docker-compose.yml",
+  "dockerComposeFile": ["../docker-compose.yml", "../docker-compose.gpu.yml"],
   "service": "video-player",
   "workspaceFolder": "/workspace",
   "remoteUser": "dev",

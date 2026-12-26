@@ -18,12 +18,28 @@ class ModelSignature:
     path: Path
     size_bytes: int
     mtime_ns: int
+    companion_size_bytes: int = 0
+    companion_mtime_ns: int = 0
 
     @classmethod
     def from_path(cls, model_path: Path) -> ModelSignature:
         resolved = model_path.expanduser().resolve(strict=True)
         st = resolved.stat()
-        return cls(path=resolved, size_bytes=int(st.st_size), mtime_ns=int(st.st_mtime_ns))
+        bin_size = 0
+        bin_mtime = 0
+        if resolved.suffix.lower() == ".xml":
+            companion = resolved.with_suffix(".bin")
+            if companion.is_file():
+                cst = companion.stat()
+                bin_size = int(cst.st_size)
+                bin_mtime = int(cst.st_mtime_ns)
+        return cls(
+            path=resolved,
+            size_bytes=int(st.st_size),
+            mtime_ns=int(st.st_mtime_ns),
+            companion_size_bytes=bin_size,
+            companion_mtime_ns=bin_mtime,
+        )
 
 
 @dataclass(frozen=True, slots=True)

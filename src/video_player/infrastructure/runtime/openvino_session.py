@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .probe import _extract_openvino_framework_metadata
+
 
 class OpenVINORuntimeSession:
     """Compiles .xml IR or .onnx models onto OpenVINO CPU with LATENCY hint."""
@@ -37,7 +39,7 @@ class OpenVINORuntimeSession:
             else np.dtype(np.float32)
         )
         self.backend_name = "OpenVINO CPU"
-        self.metadata: dict[str, str] = {}
+        self.metadata: dict[str, str] = _extract_openvino_framework_metadata(ov_model)
 
     def run(self, blob: np.ndarray) -> np.ndarray:
         inp = blob.astype(self.input_dtype, copy=False)

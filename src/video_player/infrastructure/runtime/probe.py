@@ -7,6 +7,24 @@ from pathlib import Path
 from ...domain.plugin_api import ModelProbe
 
 
+def _extract_openvino_framework_metadata(model: object) -> dict[str, str]:
+    """Read custom key/value metadata stored under OpenVINO `rt_info['framework']`."""
+    meta: dict[str, str] = {}
+    try:
+        rt_info = model.get_rt_info()  # type: ignore[attr-defined]
+        if "framework" not in rt_info:
+            return meta
+        fw = rt_info["framework"]
+        for key in fw:
+            raw_val = fw[key]
+            val = raw_val.value if hasattr(raw_val, "value") else raw_val
+            if val is not None:
+                meta[str(key)] = str(val)
+    except Exception:
+        return meta
+    return meta
+
+
 def _probe_openvino(model_path: Path) -> ModelProbe:
     import openvino as ov
 
@@ -24,7 +42,7 @@ def _probe_openvino(model_path: Path) -> ModelProbe:
         extension=model_path.suffix.lower(),
         input_shapes=in_shapes,
         output_shapes=out_shapes,
-        metadata={},
+        metadata=_extract_openvino_framework_metadata(model),
     )
 
 
